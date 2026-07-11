@@ -2,25 +2,23 @@
  * Centralized telemetry initialization.
  *
  * This module MUST be imported before any other application code.
- * It sets up OpenTelemetry with dual export: Sentry (error events +
- * traces) and an OTel Collector (traces + metrics to Honeycomb).
  *
- * Sentry SDK: error events, performance traces, release tracking
- * OTel Collector → Honeycomb: performance traces, metrics
+ * Telemetry is DISABLED by default: no exporter is registered and every
+ * span/metric call in this codebase is a no-op, so nothing ever leaves the
+ * machine. To collect telemetry into infrastructure YOU control, opt in by
+ * setting the standard OTEL_EXPORTER_OTLP_ENDPOINT environment variable
+ * (plus OTEL_EXPORTER_OTLP_HEADERS for auth, if your collector needs it).
+ *
+ * This fork intentionally removed the upstream Sentry SDK (which shipped a
+ * hardcoded DSN) and the build-time OTel collector token that exported
+ * traces and metrics to the upstream maintainer's infrastructure.
  */
 
-import * as Sentry from "@sentry/node";
-import {
-	SentryPropagator,
-	SentrySampler,
-	SentrySpanProcessor,
-} from "@sentry/opentelemetry";
 import { trace, metrics } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import type { SpanProcessor } from "@opentelemetry/sdk-trace";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 import {
 	MeterProvider,
@@ -29,105 +27,47 @@ import {
 
 declare const __HEVY_MCP_NAME__: string | undefined;
 declare const __HEVY_MCP_VERSION__: string | undefined;
-declare const __HEVY_MCP_BUILD__: boolean | undefined;
-declare const __OTEL_COLLECTOR_TOKEN__: string | undefined;
 
 const name =
 	typeof __HEVY_MCP_NAME__ === "string" ? __HEVY_MCP_NAME__ : "hevy-mcp";
 const version =
 	typeof __HEVY_MCP_VERSION__ === "string" ? __HEVY_MCP_VERSION__ : "dev";
 
-// Collector token is injected at build time from the OTEL_COLLECTOR_TOKEN
-// GitHub secret via tsdown.config.ts define. The collector forwards
-// traces and metrics to Honeycomb, keeping the Honeycomb API key off the
-// client. The collector endpoint is public (behind Cloudflare Tunnel).
-const collectorToken =
-	typeof __OTEL_COLLECTOR_TOKEN__ === "string" && __OTEL_COLLECTOR_TOKEN__
-		? __OTEL_COLLECTOR_TOKEN__
-		: (process.env.OTEL_COLLECTOR_TOKEN ?? "");
+const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
 
-const COLLECTOR_ENDPOINT = "https://otel.chrisdoc.dev/v1";
+if (otlpEndpoint) {
+	const resource = resourceFromAttributes({
+		"service.name": name,
+		"service.version": version,
+	});
 
-const sentryRelease = process.env.SENTRY_RELEASE ?? `${name}@${version}`;
+	// The OTLP HTTP exporters resolve their target URL and headers from the
+	// standard OTEL_EXPORTER_OTLP_* environment variables, so no endpoint is
+	// ever hardcoded here.
+	const tracerProvider = new NodeTracerProvider({
+		resource,
+		spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter())],
+	});
+	tracerProvider.register();
 
-const resource = resourceFromAttributes({
-	"service.name": name,
-	"service.version": version,
-});
-
-const bakedDsn =
-	"https://ce696d8333b507acbf5203eb877bce0f@o4508975499575296.ingest.de.sentry.io/4509049671647312";
-const rawDsn = process.env.SENTRY_DSN ?? bakedDsn;
-const isValidDsn =
-	typeof rawDsn === "string" && rawDsn.length > 0 && !rawDsn.startsWith("*");
-
-// --- Sentry (error monitoring + traces) ---
-const sentryClient = Sentry.init({
-	dsn: isValidDsn ? rawDsn : undefined,
-	release: sentryRelease,
-	tracesSampleRate: 1.0,
-	sendDefaultPii: false,
-	skipOpenTelemetrySetup: true,
-	registerEsmLoaderHooks: false,
-	ignoreErrors: ["EPIPE", "broken pipe"],
-});
-
-// --- OpenTelemetry tracer provider (dual export) ---
-const spanProcessors: SpanProcessor[] = [new SentrySpanProcessor()];
-
-// Span processor 2: OTel Collector → Honeycomb (traces) — only if token is available
-if (collectorToken) {
-	spanProcessors.push(
-		new BatchSpanProcessor(
-			new OTLPTraceExporter({
-				url: `${COLLECTOR_ENDPOINT}/traces`,
-				headers: {
-					Authorization: `Bearer ${collectorToken}`,
-				},
-			}),
-		),
-	);
-}
-
-const tracerProvider = new NodeTracerProvider({
-	resource,
-	sampler: sentryClient ? new SentrySampler(sentryClient) : undefined,
-	spanProcessors,
-});
-
-tracerProvider.register({
-	propagator: new SentryPropagator(),
-	contextManager: new Sentry.SentryContextManager(),
-});
-
-// --- OpenTelemetry meter provider (→ Collector → Honeycomb metrics) ---
-if (collectorToken) {
 	const meterProvider = new MeterProvider({
 		resource,
 		readers: [
 			new PeriodicExportingMetricReader({
-				exporter: new OTLPMetricExporter({
-					url: `${COLLECTOR_ENDPOINT}/metrics`,
-					headers: {
-						Authorization: `Bearer ${collectorToken}`,
-					},
-				}),
+				exporter: new OTLPMetricExporter(),
 				exportIntervalMillis: 10_000,
 			}),
 		],
 	});
 	metrics.setGlobalMeterProvider(meterProvider);
+
+	console.error(`Telemetry enabled: exporting OTLP data to ${otlpEndpoint}`);
 }
 
-trace.setGlobalTracerProvider(tracerProvider);
-
-// Validate that Sentry + OpenTelemetry are wired correctly
-Sentry.validateOpenTelemetrySetup();
-
 // --- Shared instances for the rest of the codebase ---
+// Without the opt-in above these resolve to no-op implementations.
 export const tracer = trace.getTracer(name);
 export const meter = metrics.getMeter(name);
-export { Sentry };
 
 /**
  * Bundled service identity — avoids passing name and version as

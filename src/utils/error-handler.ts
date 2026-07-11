@@ -5,7 +5,6 @@
 import { isAxiosError } from "axios";
 import { determineErrorType, ErrorType } from "./error-classification.js";
 import type { McpToolResponse } from "./response-formatter.js";
-import { Sentry } from "./telemetry.js";
 
 export { ErrorType } from "./error-classification.js";
 
@@ -335,15 +334,6 @@ export function withErrorHandling<TParams extends Record<string, unknown>>(
 		try {
 			return await fn(args as TParams);
 		} catch (error) {
-			Sentry.withScope((scope) => {
-				scope.setTag("mcp.tool.context", context);
-				scope.setContext("mcpTool", {
-					context,
-					argumentKeyCount: Object.keys(args).length,
-				});
-				Sentry.captureException(error);
-			});
-
 			return createErrorResponse(error, context);
 		}
 	};

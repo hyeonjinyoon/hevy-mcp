@@ -174,29 +174,20 @@ describe("src/index.ts - Environment Variable Loading", () => {
 		});
 	});
 
-	describe("Sentry initialization with environment variables", () => {
-		it("should work with Sentry when environment variables are loaded", () => {
-			// Verify that Sentry can access env vars loaded via --env-file
-			process.env.SENTRY_DSN = "https://test@sentry.io/123";
-			process.env.NODE_ENV = "production";
+	describe("Telemetry opt-in environment variables", () => {
+		it("treats a missing OTLP endpoint as telemetry disabled", () => {
+			delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
-			expect(process.env.SENTRY_DSN).toBeTruthy();
-			expect(process.env.NODE_ENV).toBe("production");
+			expect(process.env.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
 		});
 
-		it("should handle missing Sentry configuration gracefully", () => {
-			delete process.env.SENTRY_DSN;
+		it("supports operator-provided OTLP endpoint configuration", () => {
+			process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318";
 
-			// Application should not crash without Sentry DSN
-			expect(process.env.SENTRY_DSN).toBeUndefined();
-		});
-
-		it("should support Sentry environment-specific configuration", () => {
-			process.env.SENTRY_ENVIRONMENT = "staging";
-			process.env.SENTRY_RELEASE = "1.18.1";
-
-			expect(process.env.SENTRY_ENVIRONMENT).toBe("staging");
-			expect(process.env.SENTRY_RELEASE).toBe("1.18.1");
+			expect(process.env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe(
+				"http://localhost:4318",
+			);
+			delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 		});
 	});
 

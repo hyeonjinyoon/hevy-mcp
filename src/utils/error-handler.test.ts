@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createErrorResponse, withErrorHandling } from "./error-handler";
-import { Sentry } from "./telemetry.js";
 
 function createMockAxiosError(status: number, data: unknown): unknown {
 	return {
@@ -11,19 +10,6 @@ function createMockAxiosError(status: number, data: unknown): unknown {
 		response: { status, statusText: "Error", data },
 	};
 }
-
-const testDoubles = vi.hoisted(() => ({
-	scope: { setTag: vi.fn(), setContext: vi.fn() },
-}));
-
-vi.mock("./telemetry.js", () => ({
-	Sentry: {
-		withScope: vi.fn((callback: (scope: unknown) => void) =>
-			callback(testDoubles.scope),
-		),
-		captureException: vi.fn(),
-	},
-}));
 
 describe("Error Handler", () => {
 	describe("createErrorResponse", () => {
@@ -474,7 +460,6 @@ describe("Error Handler", () => {
 
 			expect(result).toBe(response);
 			expect(handler).toHaveBeenCalledWith({ param: "test" });
-			expect(Sentry.captureException).not.toHaveBeenCalled();
 		});
 
 		it("normalizes nullish arguments to an empty object", async () => {
@@ -505,15 +490,6 @@ describe("Error Handler", () => {
 					originalErrorMessage: "Function error",
 				},
 			});
-			expect(testDoubles.scope.setTag).toHaveBeenCalledWith(
-				"mcp.tool.context",
-				"ErrorTest",
-			);
-			expect(testDoubles.scope.setContext).toHaveBeenCalledWith("mcpTool", {
-				context: "ErrorTest",
-				argumentKeyCount: 1,
-			});
-			expect(Sentry.captureException).toHaveBeenCalledWith(error);
 		});
 
 		it("captures and formats rejected non-Error values", async () => {
@@ -525,7 +501,6 @@ describe("Error Handler", () => {
 				isError: true,
 				content: [{ type: "text", text: "[NumberErrorTest] Error: 42" }],
 			});
-			expect(Sentry.captureException).toHaveBeenCalledWith(42);
 		});
 
 		it("preserves axios-specific formatted responses", async () => {
@@ -546,7 +521,6 @@ describe("Error Handler", () => {
 			expect(result).toMatchObject({ isError: true });
 			expect(result.content[0]?.text).toContain("service unavailable");
 			expect(result.content[0]?.text).toContain("E_SERVICE_UNAVAILABLE");
-			expect(Sentry.captureException).toHaveBeenCalledWith(axiosLikeError);
 		});
 	});
 });

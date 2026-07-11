@@ -1,9 +1,9 @@
 /**
- * Metric instruments for Honeycomb.
+ * Metric instruments.
  *
  * These are created once from the shared meter provider and exported
- * for use throughout the codebase. All instruments are sent to Honeycomb
- * via the OTLP metrics exporter configured in telemetry.ts.
+ * for use throughout the codebase. They are no-ops unless the operator
+ * opts into OTLP export via telemetry.ts (OTEL_EXPORTER_OTLP_ENDPOINT).
  */
 
 import { meter } from "./telemetry.js";

@@ -2,15 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const originalEnv = { ...process.env };
 
-// The telemetry module initializes Sentry and OTel at import time.
+// The telemetry module conditionally initializes OTel at import time.
 // We mock the external dependencies so the test can verify initialization
 // without making real network calls.
 
 const testDoubles = vi.hoisted(() => ({
-	sentryInit: vi.fn(() => ({ _isSentryClient: true })),
-	validateOpenTelemetrySetup: vi.fn(),
 	register: vi.fn(),
-	setGlobalTracerProvider: vi.fn(),
 	setGlobalMeterProvider: vi.fn(),
 	otlpTraceExporter: vi.fn(),
 	otlpMetricExporter: vi.fn(),
@@ -19,22 +16,9 @@ const testDoubles = vi.hoisted(() => ({
 	periodicExportingMetricReader: vi.fn(),
 }));
 
-vi.mock("@sentry/node", () => ({
-	init: testDoubles.sentryInit,
-	validateOpenTelemetrySetup: testDoubles.validateOpenTelemetrySetup,
-	SentryContextManager: vi.fn(),
-}));
-
-vi.mock("@sentry/opentelemetry", () => ({
-	SentrySpanProcessor: vi.fn(),
-	SentryPropagator: vi.fn(),
-	SentrySampler: vi.fn(),
-}));
-
 vi.mock("@opentelemetry/api", () => ({
 	trace: {
 		getTracer: vi.fn(() => ({ startActiveSpan: vi.fn() })),
-		setGlobalTracerProvider: testDoubles.setGlobalTracerProvider,
 	},
 	metrics: {
 		getMeter: vi.fn(() => ({
@@ -79,55 +63,47 @@ describe("telemetry initialization", () => {
 		vi.clearAllMocks();
 	});
 
-	it("initializes Sentry with skipOpenTelemetrySetup", async () => {
+	it("registers no providers or exporters by default", async () => {
 		vi.resetModules();
+		process.env = { ...originalEnv };
+		delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+
 		await import("./telemetry.js");
 
-		expect(testDoubles.sentryInit).toHaveBeenCalledWith(
-			expect.objectContaining({
-				skipOpenTelemetrySetup: true,
-				registerEsmLoaderHooks: false,
-				ignoreErrors: ["EPIPE", "broken pipe"],
-			}),
-		);
+		expect(testDoubles.register).not.toHaveBeenCalled();
+		expect(testDoubles.setGlobalMeterProvider).not.toHaveBeenCalled();
+		expect(testDoubles.otlpTraceExporter).not.toHaveBeenCalled();
+		expect(testDoubles.otlpMetricExporter).not.toHaveBeenCalled();
 	});
 
-	it("validates OpenTelemetry setup", async () => {
-		vi.resetModules();
-		await import("./telemetry.js");
-
-		expect(testDoubles.validateOpenTelemetrySetup).toHaveBeenCalled();
-	});
-
-	it("registers the global tracer provider", async () => {
-		vi.resetModules();
-		await import("./telemetry.js");
-
-		expect(testDoubles.setGlobalTracerProvider).toHaveBeenCalled();
-	});
-
-	it("configures collector exporters when a token is present", async () => {
+	it("treats a blank endpoint as disabled", async () => {
 		vi.resetModules();
 		process.env = {
 			...originalEnv,
-			OTEL_COLLECTOR_TOKEN: "test-collector-token",
+			OTEL_EXPORTER_OTLP_ENDPOINT: "   ",
 		};
 
 		await import("./telemetry.js");
 
-		expect(testDoubles.otlpTraceExporter).toHaveBeenCalledWith({
-			url: "https://otel.chrisdoc.dev/v1/traces",
-			headers: {
-				Authorization: "Bearer test-collector-token",
-			},
-		});
+		expect(testDoubles.register).not.toHaveBeenCalled();
+		expect(testDoubles.setGlobalMeterProvider).not.toHaveBeenCalled();
+	});
+
+	it("configures OTLP exporters when the operator opts in via env", async () => {
+		vi.resetModules();
+		process.env = {
+			...originalEnv,
+			OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:4318",
+		};
+
+		await import("./telemetry.js");
+
+		// Exporters are constructed without a hardcoded URL: the OTLP SDK
+		// resolves the endpoint from the standard environment variables.
+		expect(testDoubles.otlpTraceExporter).toHaveBeenCalledWith();
+		expect(testDoubles.otlpMetricExporter).toHaveBeenCalledWith();
 		expect(testDoubles.batchSpanProcessor).toHaveBeenCalledTimes(1);
-		expect(testDoubles.otlpMetricExporter).toHaveBeenCalledWith({
-			url: "https://otel.chrisdoc.dev/v1/metrics",
-			headers: {
-				Authorization: "Bearer test-collector-token",
-			},
-		});
+		expect(testDoubles.register).toHaveBeenCalledTimes(1);
 		expect(testDoubles.periodicExportingMetricReader).toHaveBeenCalledWith(
 			expect.objectContaining({
 				exporter: expect.anything(),
@@ -142,13 +118,20 @@ describe("telemetry initialization", () => {
 		expect(testDoubles.setGlobalMeterProvider).toHaveBeenCalled();
 	});
 
-	it("exports tracer, meter, Sentry, serviceName, and serviceVersion", async () => {
+	it("exports tracer, meter, serviceName, and serviceVersion", async () => {
 		vi.resetModules();
 		const mod = await import("./telemetry.js");
 		expect(mod.tracer).toBeDefined();
 		expect(mod.meter).toBeDefined();
-		expect(mod.Sentry).toBeDefined();
 		expect(mod.serviceName).toBe("hevy-mcp");
 		expect(mod.serviceVersion).toBe("dev");
+	});
+
+	it("tracks the current user id", async () => {
+		vi.resetModules();
+		const mod = await import("./telemetry.js");
+		expect(mod.getCurrentUserId()).toBeUndefined();
+		mod.setCurrentUserId("abc123def0");
+		expect(mod.getCurrentUserId()).toBe("abc123def0");
 	});
 });

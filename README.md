@@ -226,7 +226,7 @@ This bootstraps the `hevy-mcp` entry in your client config without manual JSON e
 
 - 🚀 **High Performance**: Built with the **Oxc** toolchain (`oxlint`/`oxfmt`) for near-instant linting and formatting.
 - 🛡️ **Type Safety**: Fully type-safe implementation using **Zod** and **Kubb**-generated API clients.
-- 📉 **Observability**: Built-in **Sentry** monitoring for error tracking, lifecycle and tool tracing, and stdio parse diagnostics.
+- 📉 **Observability**: Opt-in OpenTelemetry instrumentation — disabled by default, exports only to a collector you configure yourself.
 - ⚡ **Optimized**: Includes in-memory caching for exercise templates to reduce API latency.
 
 ---
@@ -268,14 +268,28 @@ shared in-memory async cache for the full exercise template catalog:
 Paginated `get-exercise-templates` requests still call the API directly to keep
 paging behavior explicit and avoid cross-page invalidation complexity.
 
-### 📡 Sentry Monitoring
+### 📡 Telemetry (opt-in only, off by default)
 
-`hevy-mcp` includes Sentry monitoring to observe errors and usage in production. It initializes `@sentry/node` with tracing enabled and PII collection disabled by default. Recent observability changes also add:
+This fork removed the upstream remote telemetry: the Sentry SDK (which
+shipped a hardcoded DSN reporting errors and traces to the upstream
+maintainer's Sentry organization), the build-time OTel collector token that
+exported traces and metrics to the upstream maintainer's infrastructure, and
+the npm registry update check. **By default this server makes no network
+connection other than to `api.hevyapp.com`.**
 
-- lifecycle spans around server build, run, and stdio connect
-- per-tool execution spans plus captured handler exceptions
-- stdio parse diagnostics, including leading UTF-8 BOM stripping and invalid JSON context
-- a deterministic pseudonymous Sentry user ID derived from `HEVY_API_KEY`, so the raw key is never sent to Sentry
+The OpenTelemetry instrumentation (lifecycle/tool/API spans and metrics) is
+still in the codebase but resolves to no-ops unless you explicitly opt in by
+pointing it at a collector you control:
+
+```env
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+# Optional auth for your collector:
+# OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer your_token_here
+```
+
+Span attributes remain privacy-bounded (whitelisted scalar arguments, no
+workout payloads, and a pseudonymous HMAC user ID derived from
+`HEVY_API_KEY` so the raw key never appears in telemetry).
 
 ---
 

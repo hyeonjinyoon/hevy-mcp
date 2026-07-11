@@ -7,7 +7,6 @@ import createServer, {
 	runServer,
 } from "./index.js";
 import { createClient } from "./utils/hevyClient.js";
-import { Sentry } from "./utils/telemetry.js";
 
 const originalEnv = { ...process.env };
 const originalArgv = [...process.argv];
@@ -36,18 +35,7 @@ const testDoubles = vi.hoisted(() => ({
 		cleanup: vi.fn(),
 		getShutdownPromise: vi.fn(),
 	})),
-	scheduleUpdateCheck: vi.fn(),
-	sentry: {
-		init: vi.fn(() => ({})),
-		setUser: vi.fn(),
-		wrapMcpServerWithSentry: vi.fn((server: unknown) => server),
-		withScope: vi.fn((cb: (scope: unknown) => void) =>
-			cb({ setTag: vi.fn(), setContext: vi.fn() }),
-		),
-		captureException: vi.fn(),
-		validateOpenTelemetrySetup: vi.fn(),
-		SentryContextManager: vi.fn(),
-	},
+	setCurrentUserId: vi.fn(),
 	startActiveSpan: vi.fn((...args: unknown[]) => {
 		const cb = args[args.length - 1] as (span: unknown) => unknown;
 		return cb(testDoubles.span);
@@ -65,12 +53,7 @@ vi.mock("./utils/graceful-shutdown.js", () => ({
 	installGracefulShutdown: testDoubles.installGracefulShutdown,
 }));
 
-vi.mock("./utils/version-check.js", () => ({
-	scheduleUpdateCheck: testDoubles.scheduleUpdateCheck,
-}));
-
 vi.mock("./utils/telemetry.js", () => ({
-	Sentry: testDoubles.sentry,
 	tracer: {
 		startActiveSpan: testDoubles.startActiveSpan,
 	},
@@ -80,7 +63,7 @@ vi.mock("./utils/telemetry.js", () => ({
 	},
 	serviceName: "hevy-mcp",
 	serviceVersion: "dev",
-	setCurrentUserId: vi.fn(),
+	setCurrentUserId: testDoubles.setCurrentUserId,
 	getCurrentUserId: vi.fn(() => undefined),
 }));
 
@@ -277,13 +260,15 @@ describe("Server entry", () => {
 		expect(server).toBeDefined();
 	});
 
-	it("sets the Sentry user ID to an HMAC-SHA-256 fingerprint of the API key", async () => {
+	it("sets the span user ID to an HMAC-SHA-256 fingerprint of the API key", async () => {
 		await createServer({ config: { apiKey: "test-key" } });
 
-		expect(Sentry.setUser).toHaveBeenCalledWith({ id: TEST_KEY_HMAC_SHA256 });
-		expect(JSON.stringify(vi.mocked(Sentry.setUser).mock.calls)).not.toContain(
-			"test-key",
+		expect(testDoubles.setCurrentUserId).toHaveBeenCalledWith(
+			TEST_KEY_HMAC_SHA256,
 		);
+		expect(
+			JSON.stringify(testDoubles.setCurrentUserId.mock.calls),
+		).not.toContain("test-key");
 	});
 
 	it("marks the build span as failed when the MCP server cannot be constructed", async () => {
@@ -390,7 +375,6 @@ describe("Server entry", () => {
 				expect(createClient).not.toHaveBeenCalled();
 				expect(testDoubles.startActiveSpan).not.toHaveBeenCalled();
 				expect(testDoubles.installGracefulShutdown).not.toHaveBeenCalled();
-				expect(testDoubles.scheduleUpdateCheck).not.toHaveBeenCalled();
 
 				const anyStdioModule = stdioModule as { __transports?: unknown[] };
 				expect(anyStdioModule.__transports).toHaveLength(0);
@@ -426,7 +410,6 @@ describe("Server entry", () => {
 				expect(createClient).not.toHaveBeenCalled();
 				expect(testDoubles.startActiveSpan).not.toHaveBeenCalled();
 				expect(testDoubles.installGracefulShutdown).not.toHaveBeenCalled();
-				expect(testDoubles.scheduleUpdateCheck).not.toHaveBeenCalled();
 
 				const anyStdioModule = stdioModule as { __transports?: unknown[] };
 				expect(anyStdioModule.__transports).toHaveLength(0);
@@ -466,11 +449,11 @@ describe("Server entry", () => {
 				"https://api.hevyapp.com",
 				{ logger: expect.any(Function) },
 			);
-			expect(Sentry.setUser).toHaveBeenCalledWith({
-				id: TEST_API_KEY_HMAC_SHA256,
-			});
+			expect(testDoubles.setCurrentUserId).toHaveBeenCalledWith(
+				TEST_API_KEY_HMAC_SHA256,
+			);
 			expect(
-				JSON.stringify(vi.mocked(Sentry.setUser).mock.calls),
+				JSON.stringify(testDoubles.setCurrentUserId.mock.calls),
 			).not.toContain(secret);
 			const renderedStderr = JSON.stringify(errorSpy.mock.calls);
 			expect(renderedStderr).not.toContain(secret);
@@ -493,31 +476,8 @@ describe("Server entry", () => {
 			expect(testDoubles.connect.mock.invocationCallOrder[0]).toBeLessThan(
 				testDoubles.installGracefulShutdown.mock.invocationCallOrder[0] ?? 0,
 			);
-			expect(testDoubles.scheduleUpdateCheck).toHaveBeenCalledWith({
-				packageName: "hevy-mcp",
-				currentVersion: "dev",
-			});
 			errorSpy.mockRestore();
 			stdoutSpy.mockRestore();
-		});
-
-		it("schedules the update check only after connection succeeds", async () => {
-			process.env = {
-				...originalEnv,
-				HEVY_API_KEY: "test-api-key",
-			};
-			process.argv = originalArgv.slice(0, 2);
-			const events: string[] = [];
-			testDoubles.connect.mockImplementationOnce(async () => {
-				events.push("connected");
-			});
-			testDoubles.scheduleUpdateCheck.mockImplementationOnce(() => {
-				events.push("scheduled");
-			});
-
-			await runServer();
-
-			expect(events).toEqual(["connected", "scheduled"]);
 		});
 
 		it.each([
@@ -545,7 +505,7 @@ describe("Server entry", () => {
 				{ logger: expect.any(Function) },
 			);
 			expect(
-				JSON.stringify(vi.mocked(Sentry.setUser).mock.calls),
+				JSON.stringify(testDoubles.setCurrentUserId.mock.calls),
 			).not.toContain("cli-key");
 		});
 
@@ -584,7 +544,6 @@ describe("Server entry", () => {
 			await expect(runServer()).rejects.toThrow("connect failed");
 			expect(testDoubles.connect).toHaveBeenCalled();
 			expect(testDoubles.installGracefulShutdown).not.toHaveBeenCalled();
-			expect(testDoubles.scheduleUpdateCheck).not.toHaveBeenCalled();
 			expect(testDoubles.span.setStatus).toHaveBeenCalledWith({ code: 2 });
 		});
 

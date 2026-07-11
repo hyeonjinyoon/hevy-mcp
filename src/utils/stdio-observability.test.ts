@@ -5,7 +5,6 @@ import {
 	createInstrumentedStdioTransport,
 	deserializeMessageWithObservability,
 } from "./stdio-observability";
-import { Sentry } from "./telemetry.js";
 
 const testDoubles = vi.hoisted(() => ({
 	span: {
@@ -13,10 +12,6 @@ const testDoubles = vi.hoisted(() => ({
 		setStatus: vi.fn(),
 		recordException: vi.fn(),
 		end: vi.fn(),
-	},
-	scope: {
-		setTag: vi.fn(),
-		setContext: vi.fn(),
 	},
 	startActiveSpan: vi.fn((...args: unknown[]) => {
 		const cb = args[args.length - 1] as (span: unknown) => unknown;
@@ -44,10 +39,6 @@ vi.mock("@modelcontextprotocol/sdk/shared/stdio.js", async () => {
 });
 
 vi.mock("./telemetry.js", () => ({
-	Sentry: {
-		withScope: vi.fn((cb: (scope: unknown) => void) => cb(testDoubles.scope)),
-		captureException: vi.fn(),
-	},
 	tracer: {
 		startActiveSpan: testDoubles.startActiveSpan,
 	},
@@ -136,7 +127,6 @@ describe("stdio observability", () => {
 			method: "ping",
 		});
 		expect(testDoubles.span.setStatus).toHaveBeenCalledWith({ code: 1 });
-		expect(Sentry.captureException).not.toHaveBeenCalled();
 		expect(testDoubles.startActiveSpan).toHaveBeenCalledWith(
 			"mcp.stdio.deserialize",
 			expect.objectContaining({
@@ -163,20 +153,6 @@ describe("stdio observability", () => {
 		expect(testDoubles.span.setAttribute).toHaveBeenCalledWith(
 			"mcp.stdio.parse.failure.location",
 			"line_start_bom",
-		);
-		expect(testDoubles.scope.setTag).toHaveBeenCalledWith(
-			"mcp.stdio.parse.failure.location",
-			"line_start_bom",
-		);
-		expect(Sentry.captureException).toHaveBeenCalledTimes(1);
-		expect(testDoubles.scope.setContext).toHaveBeenCalledWith(
-			"mcpStdioParse",
-			expect.objectContaining({
-				lineHadLeadingBom: true,
-				bomStripped: true,
-				failureLocation: "line_start_bom",
-				failureStage: "deserializeMessage",
-			}),
 		);
 		expect(stderrSpy).toHaveBeenCalledWith(
 			expect.stringContaining("Failed to parse MCP stdin message"),
@@ -488,10 +464,6 @@ describe("stdio observability", () => {
 			"mcp.stdio.parse.failure.position",
 			0,
 		);
-		expect(testDoubles.scope.setTag).toHaveBeenCalledWith(
-			"mcp.stdio.parse.failure.location",
-			"line_start",
-		);
 	});
 
 	it("captures line_body failures with position metadata", () => {
@@ -514,10 +486,6 @@ describe("stdio observability", () => {
 			"mcp.stdio.parse.failure.position",
 			17,
 		);
-		expect(testDoubles.scope.setTag).toHaveBeenCalledWith(
-			"mcp.stdio.parse.failure.location",
-			"line_body",
-		);
 	});
 
 	it("captures unknown failures without failure-position attribute", () => {
@@ -539,14 +507,6 @@ describe("stdio observability", () => {
 		expect(testDoubles.span.setAttribute).not.toHaveBeenCalledWith(
 			"mcp.stdio.parse.failure.position",
 			expect.any(Number),
-		);
-		expect(testDoubles.scope.setTag).toHaveBeenCalledWith(
-			"mcp.stdio.parse.failure.location",
-			"unknown",
-		);
-		expect(testDoubles.scope.setContext).toHaveBeenCalledWith(
-			"mcpStdioParse",
-			expect.objectContaining({ errorName: "UnknownError" }),
 		);
 	});
 

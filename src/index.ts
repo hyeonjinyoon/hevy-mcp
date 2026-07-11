@@ -1,7 +1,6 @@
 // Telemetry must be initialized before any other imports so that
-// OpenTelemetry and Sentry are ready before application code runs.
+// OpenTelemetry is ready before application code runs.
 import {
-	Sentry,
 	tracer,
 	serviceName,
 	serviceVersion,
@@ -22,7 +21,6 @@ import { installGracefulShutdown } from "./utils/graceful-shutdown.js";
 import { createClient } from "./utils/hevyClient.js";
 import { createMcpClientLogger } from "./utils/mcp-client-logger.js";
 import { createInstrumentedStdioTransport } from "./utils/stdio-observability.js";
-import { scheduleUpdateCheck } from "./utils/version-check.js";
 
 const name = serviceName;
 const version = serviceVersion;
@@ -109,14 +107,15 @@ const SAFE_NETWORK_ERROR_CODES = new Set([
 	"HEVY_RETRY_EXHAUSTED",
 ]);
 
-const SENTRY_USER_ID_CONTEXT = "hevy-mcp:sentry-user-id:v1";
+const USER_ID_CONTEXT = "hevy-mcp:sentry-user-id:v1";
 
 function fingerprintApiKey(apiKey: string) {
-	// HMAC-SHA-256 gives Sentry a deterministic pseudonymous user ID without
-	// sending, logging, or storing the raw Hevy API key.
-	// Trimmed to 10 characters to keep it compact and readable in Sentry & OTel traces.
+	// HMAC-SHA-256 gives spans a deterministic pseudonymous user ID without
+	// sending, logging, or storing the raw Hevy API key. Only used when the
+	// operator opts into OTLP export; otherwise it never leaves the process.
+	// Trimmed to 10 characters to keep it compact and readable in traces.
 	return createHmac("sha256", apiKey)
-		.update(SENTRY_USER_ID_CONTEXT)
+		.update(USER_ID_CONTEXT)
 		.digest("hex")
 		.slice(0, 10);
 }
@@ -241,10 +240,9 @@ function buildServer(apiKey: string) {
 		},
 		(span) => {
 			try {
-				Sentry.setUser({ id: userId });
 				setCurrentUserId(userId);
 
-				const baseServer = new McpServer(
+				const server = new McpServer(
 					{
 						name,
 						version,
@@ -254,7 +252,6 @@ function buildServer(apiKey: string) {
 						instructions: SERVER_INSTRUCTIONS,
 					},
 				);
-				const server = Sentry.wrapMcpServerWithSentry(baseServer);
 				const clientLogger = createMcpClientLogger(server);
 
 				const hevyClient = tracer.startActiveSpan(
@@ -374,10 +371,6 @@ export async function runServer() {
 						}
 					},
 				);
-				scheduleUpdateCheck({
-					packageName: serviceName,
-					currentVersion: serviceVersion,
-				});
 				installGracefulShutdown({ target: server });
 
 				span.setStatus({ code: SpanStatusCode.OK });
