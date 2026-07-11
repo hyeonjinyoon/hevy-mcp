@@ -108,15 +108,19 @@ describe("server RSS observations", () => {
 		expect(observation.unavailableReason).toBeTruthy();
 	});
 
-	it("reads the current process and handles inaccessible process status files", () => {
-		expect(
-			observeServerRss(process.pid, 1, "scenario-complete").rssBytes,
-		).toBeTypeOf("number");
-		expect(observeServerRss(-1, 2, "initialized")).toMatchObject({
-			rssBytes: null,
-			unavailableReason: expect.any(String),
-		});
-	});
+	// Reading RSS relies on /proc, which only exists on Linux.
+	it.runIf(process.platform === "linux")(
+		"reads the current process and handles inaccessible process status files",
+		() => {
+			expect(
+				observeServerRss(process.pid, 1, "scenario-complete").rssBytes,
+			).toBeTypeOf("number");
+			expect(observeServerRss(-1, 2, "initialized")).toMatchObject({
+				rssBytes: null,
+				unavailableReason: expect.any(String),
+			});
+		},
+	);
 
 	it("rejects VmRSS values outside JavaScript's safe integer range", () => {
 		expect(parseProcStatusRss("VmRSS:\t  9007199254740992 kB\n")).toBeNull();
