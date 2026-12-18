@@ -7,6 +7,7 @@ const doubles = vi.hoisted(() => ({
 	capture: vi.fn(),
 	startup: { add: vi.fn() },
 	schedule: vi.fn(),
+	updateCheckEnabled: vi.fn(() => true),
 	shutdown: vi.fn(),
 	termination: vi.fn(),
 	exceptionInstall: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("./telemetry.js", () => ({
 vi.mock("./metrics.js", () => ({ serverStartups: doubles.startup }));
 vi.mock("./version-check.js", () => ({
 	scheduleUpdateCheck: doubles.schedule,
+	updateCheckEnabled: doubles.updateCheckEnabled,
 }));
 vi.mock("./graceful-shutdown.js", () => ({
 	installGracefulShutdown: doubles.shutdown,
@@ -74,6 +76,22 @@ describe("Node lifecycle runner", () => {
 			packageName: "hevy-mcp",
 			currentVersion: "test-version",
 		});
+		expect(doubles.shutdown).toHaveBeenCalledWith(
+			expect.objectContaining({ target }),
+		);
+	});
+
+	it("skips the update check unless it is opted in", async () => {
+		doubles.updateCheckEnabled.mockReturnValueOnce(false);
+		await runNodeLifecycle({
+			transport: "http",
+			start: (context) => {
+				context.markListening();
+				return Promise.resolve({ target });
+			},
+		});
+
+		expect(doubles.schedule).not.toHaveBeenCalled();
 		expect(doubles.shutdown).toHaveBeenCalledWith(
 			expect.objectContaining({ target }),
 		);

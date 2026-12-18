@@ -12,8 +12,9 @@ const isVersionedBuild =
 	__HEVY_MCP_VERSION__ !== "dev";
 const setting = process.env.HEVY_MCP_TELEMETRY;
 
-// Published builds retain opt-out telemetry; source-run probes require opt-in.
-export const telemetryEnabled = setting === "1" || (isBuilt && setting !== "0");
+// Fork policy: telemetry is opt-in for every run, built or source.
+// Only the exact value "1" enables Sentry and OTel export.
+export const telemetryEnabled = setting === "1";
 export const sentryEnvironment =
 	process.env.SENTRY_ENVIRONMENT ??
 	(isVersionedBuild ? "production" : "development");

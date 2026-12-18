@@ -560,8 +560,9 @@ self-hosted Streamable HTTP.
 | `HEVY_MCP_HTTP_MAX_INITIALIZING` | `10`                                       | Local HTTP                    | Maximum concurrent session initializations; excess requests receive `503` and are not queued.                  |
 | `HEVY_MCP_HTTP_IDLE_TIMEOUT_MS`  | `1800000` ms                               | Local HTTP                    | Idle sessions are evicted after 30 minutes; each session request resets the timer.                             |
 | `HEVY_MCP_HTTP_BODY_TIMEOUT_MS`  | `30000` ms                                 | Local HTTP                    | Stalled request bodies receive `408`; values are bounded to five minutes.                                      |
-| `HEVY_MCP_TELEMETRY`             | Built: on; source: off                     | Local Node                    | Set `0` to disable telemetry or `1` to opt in for source runs. Imports remain side-effect-free.                |
+| `HEVY_MCP_TELEMETRY`             | Off                                        | Local Node                    | Set to exactly `1` to opt in to telemetry. Imports remain side-effect-free.                                    |
 | `HEVY_MCP_TELEMETRY_DIAGNOSTICS` | Enabled                                    | Local Node                    | Set to exactly `0` to keep structural telemetry while suppressing exception messages and stacks.               |
+| `HEVY_MCP_UPDATE_CHECK`          | Off                                        | Local Node                    | Set to exactly `1` to let the server check registry.npmjs.org for a newer release.                             |
 | `XDG_CACHE_HOME`                 | `~/.cache`                                 | Local stdio                   | Changes the root for the npm update-check cache at `hevy-mcp/update-check.json`.                               |
 | `SENTRY_DSN`                     | Packaged Sentry SaaS project DSN           | Optional local Node telemetry | Sentry project DSN override. An empty value disables Sentry export. The Worker does not import Node telemetry. |
 | `SENTRY_RELEASE`                 | `hevy-mcp@<installed-version>`             | Optional local Node telemetry | Overrides the release label attached to local Sentry error events.                                             |
@@ -603,12 +604,11 @@ server-scoped in-memory catalog cache:
 
 ### Local Node telemetry and privacy
 
-Published Node builds enable project telemetry by default. Unbuilt source runs
-(such as development and probe scripts) disable it unless
-`HEVY_MCP_TELEMETRY=1` is set explicitly. This is local Node behavior only; the
-Cloudflare Worker does not import Node telemetry. Set `HEVY_MCP_TELEMETRY=0`
-before launching Node to disable all project telemetry in either mode. In
-published builds, every value except the literal `0` retains the enabled default.
+This fork keeps project telemetry off for every run, built or source. Only
+`HEVY_MCP_TELEMETRY=1` set before launch enables Sentry and OpenTelemetry
+export; every other value, including an unset variable, leaves it disabled.
+This is local Node behavior only; the Cloudflare Worker does not import Node
+telemetry.
 The scoped Node lifecycle Layer acquires telemetry; importing the package remains
 side-effect-free. Enabled source runs, and any build without an injected
 version (release `hevy-mcp@dev`), use the Sentry environment `development`;

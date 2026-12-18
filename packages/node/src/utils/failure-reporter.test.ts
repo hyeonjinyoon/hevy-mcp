@@ -18,10 +18,20 @@ import {
 	sanitizeSentryEvent,
 } from "./failure-reporter.js";
 
-vi.hoisted(() => {
+const originalTelemetrySetting = vi.hoisted(() => {
 	vi.stubGlobal("__HEVY_MCP_BUILD__", true);
+	const original = process.env.HEVY_MCP_TELEMETRY;
+	process.env.HEVY_MCP_TELEMETRY = "1";
+	return original;
 });
-afterAll(() => vi.unstubAllGlobals());
+afterAll(() => {
+	vi.unstubAllGlobals();
+	if (originalTelemetrySetting === undefined) {
+		delete process.env.HEVY_MCP_TELEMETRY;
+	} else {
+		process.env.HEVY_MCP_TELEMETRY = originalTelemetrySetting;
+	}
+});
 
 const testDoubles = vi.hoisted(() => ({
 	captureException: vi.fn(() => "event-id"),

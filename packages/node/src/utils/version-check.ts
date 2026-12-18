@@ -260,6 +260,12 @@ export async function checkForUpdate(
 	}
 }
 
+// Fork policy: the npm registry update check is opt-in. Only the exact value
+// HEVY_MCP_UPDATE_CHECK=1 lets the server contact registry.npmjs.org.
+export function updateCheckEnabled(): boolean {
+	return process.env.HEVY_MCP_UPDATE_CHECK === "1";
+}
+
 export function scheduleUpdateCheck(
 	options: UpdateCheckOptions,
 	overrides: Partial<SchedulerDependencies> = {},

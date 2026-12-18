@@ -11,7 +11,7 @@ import {
 } from "./telemetry.js";
 import { serverStartups } from "./metrics.js";
 import { installGracefulShutdown } from "./graceful-shutdown.js";
-import { scheduleUpdateCheck } from "./version-check.js";
+import { scheduleUpdateCheck, updateCheckEnabled } from "./version-check.js";
 import { MissingHevyApiKeyError } from "./config.js";
 import type { FailureContext } from "./failure-reporter.js";
 import {
@@ -299,10 +299,12 @@ export async function runNodeLifecycle({
 		const ownedTarget = adoptTarget(target);
 		const cancelUpdateCheck = yield* Effect.try({
 			try: () =>
-				scheduleUpdateCheck({
-					packageName: serviceName,
-					currentVersion: serviceVersion,
-				}),
+				updateCheckEnabled()
+					? scheduleUpdateCheck({
+							packageName: serviceName,
+							currentVersion: serviceVersion,
+						})
+					: () => {},
 			catch: (cause) =>
 				new LifecycleFailure({
 					cause: cause instanceof Error ? cause : String(cause),

@@ -161,6 +161,7 @@ vi.mock("./utils/mcp-session-observability.js", () => ({
 
 vi.mock("./utils/version-check.js", () => ({
 	scheduleUpdateCheck: testDoubles.scheduleUpdateCheck,
+	updateCheckEnabled: () => true,
 }));
 
 import { createNodeMcpServer, runServer, runStdioServer } from "./runtime.js";

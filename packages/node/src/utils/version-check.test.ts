@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkForUpdate, scheduleUpdateCheck } from "./version-check.js";
+import {
+	checkForUpdate,
+	scheduleUpdateCheck,
+	updateCheckEnabled,
+} from "./version-check.js";
 
 const NOW = Date.UTC(2026, 6, 10, 12);
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -317,5 +321,27 @@ describe("scheduleUpdateCheck", () => {
 		scheduledCallback?.();
 		await Promise.resolve();
 		expect(check).toHaveBeenCalledWith(OPTIONS);
+	});
+});
+
+describe("updateCheckEnabled", () => {
+	const original = process.env.HEVY_MCP_UPDATE_CHECK;
+	afterEach(() => {
+		if (original === undefined) delete process.env.HEVY_MCP_UPDATE_CHECK;
+		else process.env.HEVY_MCP_UPDATE_CHECK = original;
+	});
+
+	it.each([undefined, "", "0", "true", "yes"])(
+		"keeps the registry check off without the exact opt-in (%s)",
+		(value) => {
+			if (value === undefined) delete process.env.HEVY_MCP_UPDATE_CHECK;
+			else process.env.HEVY_MCP_UPDATE_CHECK = value;
+			expect(updateCheckEnabled()).toBe(false);
+		},
+	);
+
+	it("enables the registry check only for the exact value 1", () => {
+		process.env.HEVY_MCP_UPDATE_CHECK = "1";
+		expect(updateCheckEnabled()).toBe(true);
 	});
 });

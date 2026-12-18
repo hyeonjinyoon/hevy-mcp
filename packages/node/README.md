@@ -128,9 +128,8 @@ HTTP transport selection.
 
 ## Telemetry and privacy
 
-Published Node builds enable project telemetry by default. Unbuilt source runs
-disable it unless `HEVY_MCP_TELEMETRY=1` is set explicitly. Set exactly
-`HEVY_MCP_TELEMETRY=0` **before launch** to disable it in either mode. Imports
+This fork keeps project telemetry off for every run, built or source. Set
+exactly `HEVY_MCP_TELEMETRY=1` **before launch** to opt in. Imports
 remain side-effect-free. Enabled source runs and unversioned `hevy-mcp@dev`
 builds default to the Sentry environment `development`; versioned published
 builds use `production`. Set `SENTRY_ENVIRONMENT` to override that label. Raw API keys and workout content are not exported; ordinary

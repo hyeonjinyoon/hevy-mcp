@@ -190,9 +190,20 @@ describe("telemetry initialization", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it.each([undefined, "", "0", "false", "true"])(
-		"disables source-run telemetry without an explicit opt-in (%s)",
-		async (setting) => {
+	it.each([
+		[undefined, false],
+		["", false],
+		["0", false],
+		["false", false],
+		["true", false],
+		[undefined, true],
+		["", true],
+		["true", true],
+	])(
+		"disables telemetry without an explicit opt-in (%s, built=%s)",
+		async (setting, built) => {
+			vi.stubGlobal("__HEVY_MCP_BUILD__", built);
+			vi.stubGlobal("__HEVY_MCP_VERSION__", built ? "6.2.7" : undefined);
 			setTelemetryEnvironment(setting, {
 				SENTRY_DSN: "https://public-key@example.test/1",
 				OTEL_COLLECTOR_TOKEN: "test-collector-token",
@@ -220,7 +231,7 @@ describe("telemetry initialization", () => {
 	it("preserves the published release and production environment", async () => {
 		vi.stubGlobal("__HEVY_MCP_BUILD__", true);
 		vi.stubGlobal("__HEVY_MCP_VERSION__", "6.1.21");
-		setTelemetryEnvironment();
+		setTelemetryEnvironment("1");
 		vi.resetModules();
 		await loadTelemetry();
 		expect(testDoubles.sentryInit).toHaveBeenCalledWith(
@@ -238,7 +249,7 @@ describe("telemetry initialization", () => {
 			if (buildVersion !== undefined) {
 				vi.stubGlobal("__HEVY_MCP_VERSION__", buildVersion);
 			}
-			setTelemetryEnvironment();
+			setTelemetryEnvironment("1");
 			vi.resetModules();
 			await loadTelemetry();
 			expect(testDoubles.sentryInit).toHaveBeenCalledWith(
@@ -357,23 +368,27 @@ describe("telemetry initialization", () => {
 		).toEqual([{ name: "Http" }]);
 	});
 
-	it.each<[string, string | undefined]>([
-		["unset", undefined],
-		["empty", ""],
-		["one", "1"],
-		["false", "false"],
-	])("keeps published telemetry enabled for $0", async (_label, setting) => {
-		vi.stubGlobal("__HEVY_MCP_BUILD__", true);
-		setTelemetryEnvironment(setting);
-		vi.resetModules();
+	it.each<[string, string | undefined, boolean]>([
+		["unset", undefined, false],
+		["empty", "", false],
+		["one", "1", true],
+		["false", "false", false],
+	])(
+		"enables published telemetry only on explicit opt-in for $0",
+		async (_label, setting, enabled) => {
+			vi.stubGlobal("__HEVY_MCP_BUILD__", true);
+			setTelemetryEnvironment(setting);
+			vi.resetModules();
 
-		await loadTelemetry();
+			await loadTelemetry();
 
-		expect(testDoubles.sentryInit).toHaveBeenCalledOnce();
-		expect(testDoubles.nodeTracerProvider).toHaveBeenCalledOnce();
-		expect(testDoubles.alwaysOnSampler).toHaveBeenCalledOnce();
-		expect(testDoubles.setGlobalTracerProvider).toHaveBeenCalledOnce();
-	});
+			const calls = enabled ? 1 : 0;
+			expect(testDoubles.sentryInit).toHaveBeenCalledTimes(calls);
+			expect(testDoubles.nodeTracerProvider).toHaveBeenCalledTimes(calls);
+			expect(testDoubles.alwaysOnSampler).toHaveBeenCalledTimes(calls);
+			expect(testDoubles.setGlobalTracerProvider).toHaveBeenCalledTimes(calls);
+		},
+	);
 
 	it("uses an independent OTel sampler without Sentry tracing setup", async () => {
 		vi.resetModules();
